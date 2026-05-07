@@ -1,0 +1,13 @@
+primerforge-ui/
+primerforge-ui/node_modules/
+.git/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+tests/
+docs/
+*.md
+data/blast_dbs/
+.env

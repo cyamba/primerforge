@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg
+
+# Environment
+.env
+.env.local
+
+# BLAST databases (large binaries — download separately)
+data/blast_dbs/
+
+# Node / SvelteKit
+primerforge-ui/node_modules/
+primerforge-ui/.svelte-kit/
+primerforge-ui/build/
+primerforge-ui/.vercel/
+
+# OS
+.DS_Store
