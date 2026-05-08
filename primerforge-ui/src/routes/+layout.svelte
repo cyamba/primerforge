@@ -39,10 +39,6 @@
         onmouseout={(e) => (e.currentTarget as HTMLElement).style.color='rgba(255,255,255,0.55)'}>
         Design
       </a>
-      <a href="https://github.com/yambacode/primerforge" target="_blank" rel="noopener"
-        style="color:rgba(255,255,255,0.4);font-size:0.85rem;text-decoration:none;">
-        GitHub
-      </a>
     </nav>
   </header>
 
@@ -55,4 +51,20 @@
     border-top:1px solid rgba(255,255,255,0.04);">
     PrimerForge · YambaCode AB · Powered by NCBI, Primer3, BLAST+
   </footer>
+</div>
+
+<!-- Bottom-left YambaCode branding -->
+<div style="
+  position:fixed;bottom:1.25rem;left:1.25rem;z-index:20;
+  display:flex;align-items:center;gap:0.5rem;
+  pointer-events:none;
+">
+  <img
+    src="/YambaCodeLogo.jpeg"
+    alt="YambaCode"
+    style="width:44px;height:44px;border-radius:8px;object-fit:cover;opacity:0.85;"
+  />
+  <span style="font-size:0.65rem;color:rgba(255,255,255,0.4);line-height:1.3;white-space:nowrap;">
+    Created by CY<br>at YambaCode
+  </span>
 </div>
