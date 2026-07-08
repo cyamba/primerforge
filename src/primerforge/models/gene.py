@@ -58,3 +58,6 @@ class SNPMaskResult(BaseModel):
     )
     masked_sequence: str = Field(..., description="Sequence with SNP positions replaced by N")
     original_sequence: str = Field(..., description="Original unmasked sequence")
+    warning: str | None = Field(
+        None, description="Set when masking could not be performed (e.g. not yet implemented)"
+    )

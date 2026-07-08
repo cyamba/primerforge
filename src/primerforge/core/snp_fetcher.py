@@ -1,15 +1,18 @@
 """SNP fetching and sequence masking for SNP-aware primer design."""
 
-import re
-
 import structlog
 
-from primerforge.exceptions import NCBIError
 from primerforge.models.config import settings
 from primerforge.models.gene import SNPInfo, SNPMaskResult
-from primerforge.utils import ncbi_client
 
 logger = structlog.get_logger()
+
+# Surfaced to the user (via SNPMaskResult.warning and the SSE snps_masked event)
+# so "SNP-aware"/qPCR runs never claim masking that didn't happen.
+SNP_MASKING_UNAVAILABLE = (
+    "SNP masking not yet implemented — proceeding without masking. "
+    "(Real dbSNP masking requires genomic→mRNA coordinate mapping; planned.)"
+)
 
 
 async def fetch_snps(
@@ -18,7 +21,13 @@ async def fetch_snps(
     end: int | None = None,
     maf_threshold: float | None = None,
 ) -> list[SNPInfo]:
-    """Fetch common SNPs from dbSNP for a genomic/transcript region.
+    """Return common SNPs for a transcript region.
+
+    NOTE: real dbSNP masking is not yet implemented. dbSNP returns SNPs in
+    *genomic* coordinates, which must be mapped onto the mRNA transcript before
+    masking — non-trivial and deferred to its own task. To avoid generating
+    fragile dbSNP traffic whose result we would discard, this short-circuits
+    before any network call and returns an empty list.
 
     Args:
         accession: RefSeq accession (e.g. NM_007294.4)
@@ -27,67 +36,15 @@ async def fetch_snps(
         maf_threshold: Minimum minor allele frequency (default from settings)
 
     Returns:
-        List of SNPs meeting the MAF threshold
+        Empty list (see note above).
     """
     if maf_threshold is None:
         maf_threshold = settings.snp_maf_threshold
 
-    logger.info(
-        "fetching_snps",
-        accession=accession,
-        start=start,
-        end=end,
-        maf_threshold=maf_threshold,
-    )
-
-    # Search dbSNP for SNPs on this accession
-    term = f"{accession}[Accession]"
-    search_result = await ncbi_client.esearch("snp", term, retmax=500)
-
-    if not search_result["idlist"]:
-        logger.info("no_snps_found", accession=accession)
-        return []
-
-    snp_ids = search_result["idlist"]
-    logger.info("snp_candidates_found", count=len(snp_ids))
-
-    # Fetch SNP details in batches
-    snps = []
-    batch_size = 50
-    for i in range(0, len(snp_ids), batch_size):
-        batch = snp_ids[i : i + batch_size]
-        batch_snps = await _fetch_snp_details(batch, accession, start, end, maf_threshold)
-        snps.extend(batch_snps)
-
-    logger.info("snps_filtered", count=len(snps), maf_threshold=maf_threshold)
-    return snps
-
-
-async def _fetch_snp_details(
-    snp_ids: list[str],
-    accession: str,
-    start: int,
-    end: int | None,
-    maf_threshold: float,
-) -> list[SNPInfo]:
-    """Fetch details for a batch of SNP IDs."""
-    snps = []
-
-    try:
-        xml_text = await ncbi_client.efetch("snp", snp_ids, rettype="xml", retmode="xml")
-    except NCBIError:
-        logger.warning("snp_fetch_failed", snp_ids=snp_ids[:5])
-        return snps
-
-    # Parse SNP XML (simplified parsing)
-    # dbSNP XML is complex; we extract key fields
-    for snp_id in snp_ids:
-        # For the prototype, create placeholder SNP entries
-        # In production, this would parse the full dbSNP XML
-        # The key integration point is the masking logic below
-        pass
-
-    return snps
+    # TODO: implement dbSNP XML parsing + genomic→mRNA coordinate mapping, then
+    # esearch/efetch dbSNP for `accession` and filter by `maf_threshold`.
+    logger.warning("snp_masking_unavailable", accession=accession)
+    return []
 
 
 async def fetch_and_mask(
@@ -98,9 +55,11 @@ async def fetch_and_mask(
 ) -> SNPMaskResult:
     """Fetch SNPs and mask the sequence at polymorphic positions.
 
-    This is the primary interface for SNP-aware primer design.
-    Positions with common SNPs (MAF >= threshold) are replaced with 'N'
-    so Primer3 will avoid placing primers at those sites.
+    This is the primary interface for SNP-aware primer design. When real masking
+    is available, positions with common SNPs (MAF >= threshold) are replaced with
+    'N' so Primer3 avoids placing primers there. Until then it returns the
+    sequence unmasked with an honest ``warning`` set (rather than silently
+    pretending it masked something).
 
     Args:
         sequence: Original mRNA sequence
@@ -118,7 +77,10 @@ async def fetch_and_mask(
         maf_threshold=maf_threshold,
     )
 
-    return mask_sequence(sequence, snps)
+    result = mask_sequence(sequence, snps)
+    if not snps:
+        result.warning = SNP_MASKING_UNAVAILABLE
+    return result
 
 
 def mask_sequence(sequence: str, snps: list[SNPInfo]) -> SNPMaskResult:

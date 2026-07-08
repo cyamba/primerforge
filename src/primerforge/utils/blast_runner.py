@@ -15,10 +15,15 @@ from primerforge.models.config import settings
 
 logger = structlog.get_logger()
 
-BLAST_OUTFMT = (
-    "6 sseqid stitle pident length mismatch gapopen "
-    "qstart qend sstart send evalue bitscore sstrand"
-)
+# Tabular (outfmt 6) fields in the EXACT order _parse_blast_output reads them.
+# qseqid MUST be first so row[0] is the query name ("forward"/"reverse") — omitting
+# it (the previous bug) made every hit fail the name match and get dropped, so every
+# pair was falsely reported "100% specific".
+BLAST_OUTFMT_FIELDS = [
+    "qseqid", "sseqid", "stitle", "pident", "length", "mismatch",
+    "gapopen", "qstart", "qend", "sstart", "send", "evalue", "bitscore", "sstrand",
+]
+BLAST_OUTFMT = "6 " + " ".join(BLAST_OUTFMT_FIELDS)
 
 
 def find_blastn() -> str:
@@ -188,7 +193,7 @@ def _parse_blast_output(
 
     reader = csv.reader(io.StringIO(output), delimiter="\t")
     for row in reader:
-        if len(row) < 13:
+        if len(row) < len(BLAST_OUTFMT_FIELDS):
             continue
 
         # Query name is the first field in the FASTA header
@@ -224,10 +229,3 @@ def _parse_blast_output(
             continue
 
     return results
-
-
-# Re-export for outfmt with sseqid+stitle (field count adjusted)
-BLAST_OUTFMT_FIELDS = [
-    "qseqid", "sseqid", "stitle", "pident", "length", "mismatch",
-    "gapopen", "qstart", "qend", "sstart", "send", "evalue", "bitscore", "sstrand",
-]

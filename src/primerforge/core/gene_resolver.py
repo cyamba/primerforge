@@ -5,10 +5,16 @@ import re
 import structlog
 
 from primerforge.exceptions import GeneNotFoundError, NCBIError, SequenceError
+from primerforge.models.config import settings
 from primerforge.models.gene import ExonInfo, GeneResult, TranscriptInfo
 from primerforge.utils import ncbi_client
+from primerforge.utils.cache import TTLCache
 
 logger = structlog.get_logger()
+
+# RefSeq/gene records are effectively static, so memoize the (expensive) ~5-6-call
+# NCBI cascade. Only successful results are cached (errors are never stored).
+_gene_cache = TTLCache(ttl=settings.gene_cache_ttl, max_size=settings.gene_cache_max_size)
 
 
 async def resolve_gene(
@@ -17,6 +23,9 @@ async def resolve_gene(
     transcript_variant: str | None = None,
 ) -> GeneResult:
     """Resolve a gene symbol, ID, or accession to sequence + metadata.
+
+    Results are cached (TTL from settings) so repeat lookups of the same gene skip
+    the NCBI round trip entirely — lower latency, lower rate-limit risk, lower cost.
 
     Args:
         query: Gene symbol (e.g. 'BRCA1'), NCBI Gene ID (e.g. '672'),
@@ -33,7 +42,27 @@ async def resolve_gene(
     """
     logger.info("resolving_gene", query=query, organism=organism)
 
-    # Detect input type
+    caching = settings.gene_cache_ttl > 0
+    cache_key = (query.strip().upper(), organism.strip().lower(), transcript_variant or "")
+    if caching:
+        cached = await _gene_cache.get(cache_key)
+        if cached is not None:
+            logger.info("gene_cache_hit", query=query, organism=organism)
+            return cached
+
+    result = await _resolve_gene_uncached(query, organism, transcript_variant)
+
+    if caching:
+        await _gene_cache.set(cache_key, result)
+    return result
+
+
+async def _resolve_gene_uncached(
+    query: str,
+    organism: str,
+    transcript_variant: str | None,
+) -> GeneResult:
+    """Dispatch to the right resolver based on the query's shape."""
     if query.startswith("NM_") or query.startswith("NR_") or query.startswith("XM_"):
         return await _resolve_by_accession(query, organism)
     elif query.isdigit():

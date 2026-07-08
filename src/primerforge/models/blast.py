@@ -51,6 +51,12 @@ class SpecificityResult(BaseModel):
     specificity_score: float = Field(
         100.0, description="Specificity score (0-100, 100 = perfectly specific)"
     )
+    checked: bool = Field(
+        True,
+        description="Whether BLAST actually ran. False = no DB / BLAST failed; "
+        "is_specific and specificity_score are not meaningful and are excluded "
+        "from the overall score.",
+    )
 
 
 class ThermoResult(BaseModel):
