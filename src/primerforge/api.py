@@ -22,14 +22,18 @@ from primerforge.models.blast import PipelineResult, SpecificityResult, ThermoRe
 from primerforge.models.config import settings
 from primerforge.models.gene import GeneResult, SNPMaskResult
 from primerforge.models.primer import DesignMode, DesignRequest, DesignResult, Oligo, OligoType, PrimerPair
+from primerforge.utils import ncbi_client
+from primerforge.utils.logging import configure_logging
 
 logger = structlog.get_logger()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging()
     logger.info("primerforge_api_starting", host=settings.api_host, port=settings.api_port)
     yield
+    await ncbi_client.aclose()  # release the shared httpx connection pool
     logger.info("primerforge_api_stopping")
 
 
@@ -42,14 +46,9 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://localhost:4173",
-        "https://*.vercel.app",
-        # Add your production Vercel domain here, e.g.:
-        # "https://primerforge.vercel.app",
-    ],
-    allow_credentials=True,
+    allow_origins=settings.cors_origin_list,
+    allow_origin_regex=settings.cors_origin_regex or None,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -270,11 +269,15 @@ async def stream_design_and_validate(req: PipelineRequest):
                     )
                     masked_sequence = mask_result.masked_sequence
                     snps_masked = len(mask_result.masked_positions)
-                    yield emit("snps_masked", {
+                    snp_event = {
                         "snp_count": len(mask_result.snps),
                         "masked_positions": mask_result.masked_positions,
                         "masked_count": snps_masked,
-                    })
+                    }
+                    if mask_result.warning:
+                        snp_event["warning"] = mask_result.warning
+                        warnings.append(mask_result.warning)
+                    yield emit("snps_masked", snp_event)
                 except Exception as e:
                     warnings.append(f"SNP masking failed: {e}")
                     yield emit("snps_masked", {"snp_count": 0, "masked_positions": [], "masked_count": 0, "warning": str(e)})
@@ -362,7 +365,8 @@ async def stream_design_and_validate(req: PipelineRequest):
                             "off_target_count": spec.off_target_count,
                             "is_specific": spec.is_specific,
                             "specificity_score": spec.specificity_score,
-                            "checked": i + 1,
+                            "specificity_checked": spec.checked,  # False = BLAST not run
+                            "checked": i + 1,  # progress counter (pairs processed)
                             "total": len(design_result.pairs),
                         })
                     except Exception as e:
@@ -373,6 +377,7 @@ async def stream_design_and_validate(req: PipelineRequest):
                             "off_target_count": 0,
                             "is_specific": None,
                             "specificity_score": None,
+                            "specificity_checked": False,
                             "warning": str(e),
                             "checked": i + 1,
                             "total": len(design_result.pairs),

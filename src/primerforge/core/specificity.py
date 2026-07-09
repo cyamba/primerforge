@@ -49,15 +49,16 @@ async def check_specificity(
             logger.warning(
                 "blast_db_not_found",
                 organism=organism,
-                msg="Returning unvalidated result",
+                msg="Specificity not checked — no BLAST database available",
             )
             return SpecificityResult(
                 forward_hits=[],
                 reverse_hits=[],
                 potential_amplicons=[],
                 off_target_count=0,
-                is_specific=True,
-                specificity_score=50.0,  # Uncertain — no BLAST available
+                is_specific=False,
+                specificity_score=0.0,
+                checked=False,  # honest: BLAST never ran
             )
 
     # Run BLAST for both primers
@@ -69,14 +70,15 @@ async def check_specificity(
     try:
         blast_results = await run_blastn(query_seqs, database)
     except BlastError as e:
-        logger.warning("blast_failed", error=str(e))
+        logger.warning("blast_failed", error=str(e), msg="Specificity not checked")
         return SpecificityResult(
             forward_hits=[],
             reverse_hits=[],
             potential_amplicons=[],
             off_target_count=0,
-            is_specific=True,
-            specificity_score=50.0,
+            is_specific=False,
+            specificity_score=0.0,
+            checked=False,  # honest: BLAST failed, nothing was validated
         )
 
     fwd_hits = blast_results.get("forward", [])

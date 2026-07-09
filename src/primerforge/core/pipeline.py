@@ -66,6 +66,8 @@ async def design_and_validate(
             )
             masked_sequence = mask_result.masked_sequence
             snps_masked = len(mask_result.masked_positions)
+            if mask_result.warning:
+                warnings.append(mask_result.warning)
         except Exception as e:
             warnings.append(f"SNP masking failed: {e}")
             logger.warning("snp_masking_failed", error=str(e))

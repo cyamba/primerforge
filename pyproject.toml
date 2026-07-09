@@ -6,7 +6,6 @@ build-backend = "hatchling.build"
 name = "primerforge"
 version = "0.1.0"
 description = "AI-native PCR primer design platform — MCP server + HTTP API"
-readme = "README.md"
 license = {text = "Proprietary — YambaCode AB"}
 requires-python = ">=3.11"
 authors = [

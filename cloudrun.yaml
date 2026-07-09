@@ -1,15 +1,7 @@
-# GCP Cloud Run service definition
+# GCP Cloud Run service definition — project: bio-agent-prod, region: europe-west1
 # Deploy with:
-#   gcloud run services replace cloudrun.yaml --region europe-west1
-#
-# Or one-liner from source:
-#   gcloud run deploy primerforge-api \
-#     --source . \
-#     --region europe-west1 \
-#     --allow-unauthenticated \
-#     --memory 2Gi \
-#     --timeout 3600 \
-#     --set-env-vars NCBI_EMAIL=your@email.com,BLAST_DB_PATH=/mnt/blast_dbs
+#   gcloud builds submit --tag gcr.io/bio-agent-prod/primerforge-api:latest .
+#   gcloud run services replace cloudrun.yaml --region europe-west1 --project bio-agent-prod
 
 apiVersion: serving.knative.dev/v1
 kind: Service
@@ -17,6 +9,9 @@ metadata:
   name: primerforge-api
   annotations:
     run.googleapis.com/ingress: all
+    run.googleapis.com/launch-stage: GA
+  labels:
+    cloud.googleapis.com/location: europe-west1
 spec:
   template:
     metadata:
@@ -25,10 +20,12 @@ spec:
         autoscaling.knative.dev/minScale: "0"
         run.googleapis.com/execution-environment: gen2
     spec:
-      containerConcurrency: 80
+      # Primer3 / thermodynamics are synchronous CPU-bound work that blocks the
+      # event loop, so keep concurrency modest on 2 vCPUs (80 would stall requests).
+      containerConcurrency: 8
       timeoutSeconds: 3600
       containers:
-        - image: gcr.io/YOUR_PROJECT_ID/primerforge-api:latest
+        - image: gcr.io/bio-agent-prod/primerforge-api:latest
           ports:
             - containerPort: 8080
           resources:
@@ -39,13 +36,13 @@ spec:
             - name: NCBI_EMAIL
               valueFrom:
                 secretKeyRef:
-                  name: primerforge-secrets
-                  key: ncbi_email
+                  name: primerforge-ncbi-email
+                  key: latest
             - name: NCBI_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: primerforge-secrets
-                  key: ncbi_api_key
+                  name: primerforge-ncbi-api-key
+                  key: latest
             - name: BLAST_DB_PATH
               value: /mnt/blast_dbs
           # Mount Cloud Storage FUSE volume for BLAST databases
@@ -57,4 +54,4 @@ spec:
           csi:
             driver: gcsfuse.run.googleapis.com
             volumeAttributes:
-              bucketName: YOUR_BLAST_DB_BUCKET
+              bucketName: primerforge-blast-dbs

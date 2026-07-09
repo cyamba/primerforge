@@ -96,6 +96,9 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
 
 def main():
+    from primerforge.utils.logging import configure_logging
+
+    configure_logging()  # JSON logs to stderr — keeps stdout clean for MCP JSON-RPC
     asyncio.run(_run())
 
 async def _run():

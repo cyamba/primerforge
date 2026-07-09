@@ -46,42 +46,56 @@ def validate_and_rank(
     Returns:
         List of ValidationResult sorted by score (best first)
     """
-    if weights is None:
-        weights = dict(DEFAULT_WEIGHTS)
+    # Copy so we never mutate a caller-supplied dict, then apply mode adjustments.
+    raw_weights = dict(weights) if weights is not None else dict(DEFAULT_WEIGHTS)
 
     if mode == DesignMode.RT_PCR:
-        weights["exon_junction"] = 0.15
-        weights["specificity"] = 0.25
+        raw_weights["exon_junction"] = 0.15
+        raw_weights["specificity"] = 0.25
     elif mode == DesignMode.QPCR:
-        weights["tm_range"] = 0.20
-        weights["product_size"] = 0.10
+        raw_weights["tm_range"] = 0.20
+        raw_weights["product_size"] = 0.10
     elif mode == DesignMode.SNP_AWARE:
-        weights["specificity"] = 0.35
-
-    total_weight = sum(weights.values())
-    weights = {k: v / total_weight for k, v in weights.items()}
+        raw_weights["specificity"] = 0.35
 
     results = []
     for i, (pair, thermo) in enumerate(zip(pairs, thermo_results)):
         spec = specificity_results[i] if i < len(specificity_results) else None
+        spec_checked = spec is not None and spec.checked
         verdicts = _evaluate_criteria(pair, thermo, spec, mode, target_product_size)
 
+        # Normalize over ONLY the criteria actually evaluated for this pair, so a
+        # perfect pair reaches 100 in every mode (not just RT-PCR), and a criterion
+        # that wasn't measured (specificity not checked) is excluded — its weight is
+        # redistributed rather than counted as a free 100.
+        def _excluded(v):
+            return v.criterion == "specificity" and not spec_checked
+
+        scored = [v for v in verdicts if not _excluded(v)]
+        subset_sum = sum(raw_weights.get(v.criterion, 0.05) for v in scored) or 1.0
+
         overall = 0.0
-        for verdict in verdicts:
-            w = weights.get(verdict.criterion, 0.05)
-            criterion_score = 100.0 if verdict.passed else _partial_score(verdict)
+        for v in verdicts:
+            if _excluded(v):
+                v.weight = 0.0
+                continue
+            w = raw_weights.get(v.criterion, 0.05) / subset_sum
+            v.weight = round(w, 4)
+            criterion_score = 100.0 if v.passed else _partial_score(v)
             overall += w * criterion_score
         overall = round(min(100.0, max(0.0, overall)), 1)
 
         critical_failures = [
             v for v in verdicts
-            if not v.passed and v.criterion in ("specificity", "tm_range")
+            if not v.passed and v.criterion in ("specificity", "tm_range") and not _excluded(v)
         ]
         passed = len(critical_failures) == 0
 
         warnings = []
         for v in verdicts:
-            if not v.passed:
+            if _excluded(v):
+                warnings.append("specificity: not checked (no BLAST database / skipped)")
+            elif not v.passed:
                 warnings.append(f"{v.criterion}: {v.value} (expected {v.threshold})")
 
         results.append(ValidationResult(
@@ -119,8 +133,8 @@ def _evaluate_criteria(
     """Evaluate all quality criteria for a primer pair."""
     verdicts = []
 
-    # 1. Specificity
-    if spec is not None:
+    # 1. Specificity (only scored when BLAST actually ran; see validate_and_rank)
+    if spec is not None and spec.checked:
         verdicts.append(QualityVerdict(
             criterion="specificity",
             passed=spec.is_specific,
@@ -129,12 +143,14 @@ def _evaluate_criteria(
             weight=DEFAULT_WEIGHTS["specificity"],
         ))
     else:
+        # Skipped (spec is None) or BLAST unavailable (checked=False). Honest
+        # "not checked" — excluded from the score, not a passed 100.
         verdicts.append(QualityVerdict(
             criterion="specificity",
-            passed=True,
+            passed=False,
             value="not checked",
-            threshold="BLAST not available",
-            weight=DEFAULT_WEIGHTS["specificity"],
+            threshold="BLAST not run",
+            weight=0.0,
         ))
 
     # 2. Tm range
