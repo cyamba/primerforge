@@ -48,9 +48,12 @@ class Settings(BaseSettings):
         "",  # empty = use system PATH
         validation_alias=AliasChoices("PRIMERFORGE_BLAST_BIN_PATH", "BLAST_BIN_PATH"),
     )
-    blast_num_threads: int = 4
-    blast_evalue: float = 1000.0  # permissive for short primers
-    blast_word_size: int = 7
+    blast_num_threads: int = 2  # match Cloud Run CPU allocation
+    # Genome-scale tuning: word_size 7 + evalue 1000 is intractable against 3.2 Gbp
+    # (millions of seed hits). word_size 11 still catches 3'-anchored off-target
+    # binding while making a single query complete in seconds on the baked-in DB.
+    blast_evalue: float = 30.0
+    blast_word_size: int = 11
 
     # Primer design defaults
     default_organism: str = "Homo sapiens"

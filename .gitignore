@@ -14,8 +14,10 @@ venv/
 .env
 .env.local
 
-# BLAST databases (large binaries — download separately)
+# BLAST databases (large binaries — provisioned to GCS, baked into image at build)
 data/blast_dbs/
+blastdb/*
+!blastdb/.gitkeep
 
 # Node / SvelteKit
 primerforge-ui/node_modules/

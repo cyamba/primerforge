@@ -55,18 +55,18 @@ makeblastdb \
   -title "GRCh38 latest genomic (RefSeq)" \
   -out "$DB_NAME"
 
-echo "[4/5] Uploading DB files to $BUCKET/ …"
+echo "[4/4] Uploading DB files to $BUCKET/ …"
 # Uploads GRCh38_latest_genomic.{ndb,nhr,nin,nog,nos,not,nsq,ntf,nto,…}
 gcloud storage cp "${DB_NAME}".* "$BUCKET/" --project "$PROJECT"
-
-echo "[5/5] Rolling a new Cloud Run revision so instances mount the freshly-populated bucket…"
-gcloud run services update "$SERVICE" \
-  --region "$REGION" --project "$PROJECT" \
-  --update-labels "blastdb-provisioned=$(date +%Y%m%d)"
 
 echo
 echo "✅ Done. Bucket now contains:"
 gcloud storage ls "$BUCKET/" --project "$PROJECT"
+echo
+echo "The DB is baked into the API image at BUILD time (cloudbuild.yaml pulls it from"
+echo "this bucket), so to SHIP it you must rebuild + redeploy from the repo root:"
+echo "  gcloud builds submit --config cloudbuild.yaml --project $PROJECT ."
+echo "  gcloud run services replace cloudrun.yaml --region $REGION --project $PROJECT"
 echo
 echo "Verify specificity now runs (expect specificity_checked: true and real off_target counts):"
 echo "  curl -sN -X POST https://primerforge-api-122380760616.${REGION}.run.app/api/v1/stream/design-and-validate \\"
