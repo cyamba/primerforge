@@ -30,7 +30,8 @@ spec:
             - containerPort: 8080
           resources:
             limits:
-              memory: 2Gi
+              # 4Gi gives headroom for blastn to mmap the ~800MB genome DB
+              memory: 4Gi
               cpu: "2"
           env:
             - name: NCBI_EMAIL
@@ -43,15 +44,5 @@ spec:
                 secretKeyRef:
                   name: primerforge-ncbi-api-key
                   key: latest
-            - name: BLAST_DB_PATH
-              value: /mnt/blast_dbs
-          # Mount Cloud Storage FUSE volume for BLAST databases
-          volumeMounts:
-            - name: blast-dbs
-              mountPath: /mnt/blast_dbs
-      volumes:
-        - name: blast-dbs
-          csi:
-            driver: gcsfuse.run.googleapis.com
-            volumeAttributes:
-              bucketName: primerforge-blast-dbs
+          # The BLAST DB is baked into the image at /opt/blastdb (see Dockerfile +
+          # cloudbuild.yaml) and read from local disk — no gcsfuse volume needed.

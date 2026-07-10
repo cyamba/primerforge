@@ -23,6 +23,13 @@ COPY --from=builder /wheels /wheels
 RUN pip install --no-cache-dir --no-index --find-links=/wheels primerforge \
     && rm -rf /wheels
 
+# Bake the human-genome BLAST+ DB into the image so specificity reads from local
+# disk (fast) instead of a gcsfuse network mount. The blastdb/ dir is populated
+# from GCS by cloudbuild.yaml before the build (see cloudbuild.yaml). If it's
+# absent (plain `docker build` with no DB), specificity honestly degrades.
+COPY blastdb/ /opt/blastdb/
+ENV PRIMERFORGE_BLAST_DB_PATH=/opt/blastdb
+
 # Cloud Run expects PORT env var; default to 8080
 ENV PORT=8080
 ENV PRIMERFORGE_LOG_LEVEL=INFO

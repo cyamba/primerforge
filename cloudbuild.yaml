@@ -1,0 +1,34 @@
+# Cloud Build config for the PrimerForge API image.
+#
+# Step 1 pulls the pre-built human-genome BLAST DB from GCS into the build context
+# (blastdb/), which the Dockerfile then bakes into the image so specificity reads
+# from local disk instead of a gcsfuse mount. Update the DB via
+# scripts/provision_blast_db.sh, then rebuild with this config.
+#
+# Build with:
+#   gcloud builds submit --config cloudbuild.yaml --project bio-agent-prod .
+steps:
+  - id: fetch-blast-db
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        mkdir -p blastdb
+        gcloud storage cp "gs://primerforge-blast-dbs/GRCh38_latest_genomic.*" blastdb/
+        echo "Fetched DB files:"; ls -lh blastdb/
+
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', 'gcr.io/$PROJECT_ID/primerforge-api:latest', '.']
+
+images:
+  - 'gcr.io/$PROJECT_ID/primerforge-api:latest'
+
+# The 787MB DB + image build benefit from more disk/CPU.
+options:
+  machineType: 'E2_HIGHCPU_8'
+  diskSizeGb: 30
+
+timeout: '1800s'
